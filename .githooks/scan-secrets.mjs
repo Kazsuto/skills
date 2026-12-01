@@ -1,18 +1,25 @@
 // Contrôle avant commit : refuse un fichier indexé qui ressemble à un secret ou à un chemin sensible.
-// Réutilise la détection du harness (~/.agents/harness/guardrails) ; les exceptions sont listées dans allowlist.txt.
+// Réutilise la détection du harness (<harnessRoot>/hooks, harnessRoot lu dans ~/.agents/config/machine.json) ; les exceptions sont listées dans allowlist.txt.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const guardrails = join(homedir(), ".agents", "harness", "guardrails");
-if (!existsSync(guardrails)) {
-  console.error(`scan-secrets : ${guardrails} introuvable, commit refusé.`);
+function harnessHooks() {
+  const machineFile = join(homedir(), ".agents", "config", "machine.json");
+  const root = existsSync(machineFile) ? JSON.parse(readFileSync(machineFile, "utf8")).harnessRoot : null;
+  if (typeof root !== "string" || !root) return null;
+  return join(root.replace(/^~(?=[\\/]|$)/, homedir()), "hooks");
+}
+
+const hooks = harnessHooks();
+if (!hooks || !existsSync(join(hooks, "policy.mjs"))) {
+  console.error(`scan-secrets : détection du harness introuvable (${hooks ?? "harnessRoot absent de ~/.agents/config/machine.json"}), commit refusé.`);
   process.exit(1);
 }
-const { findSecret } = await import(pathToFileURL(join(guardrails, "policy.mjs")));
-const { classifySensitivePath } = await import(pathToFileURL(join(guardrails, "sensitive-paths.mjs")));
+const { findSecret } = await import(pathToFileURL(join(hooks, "policy.mjs")));
+const { classifySensitivePath } = await import(pathToFileURL(join(hooks, "sensitive-paths.mjs")));
 
 const allowFile = join(dirname(fileURLToPath(import.meta.url)), "allowlist.txt");
 const allowed = new Set(existsSync(allowFile) ? readFileSync(allowFile, "utf8").split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#")) : []);
